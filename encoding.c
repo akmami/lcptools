@@ -123,5 +123,8 @@ int LCP_INIT_FILE(const char *encoding_file, int verbose) {
         exit(EXIT_FAILURE);
     }
 
+    if (verbose)
+        LCP_SUMMARY();
+
     return 0;
 }
