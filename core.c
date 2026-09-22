@@ -144,7 +144,7 @@ void init_core4(struct core *cr, ubit_size bit_size, uint64_t bit_rep, lcp_label
 // prints one symbol, most significant bit first
 static inline void print_symbol(uint64_t sym) {
     for (unsigned b = LCP_SYMBOL_BITS; b-- > 0; ) {
-        printf("%" PRIu64 "\n", (uint64_t)((sym >> b) & 1ull));
+        printf("%" PRIu64 "", (uint64_t)((sym >> b) & 1ull));
     }
 }
 
@@ -160,9 +160,8 @@ void print_core(const struct core *cr) {
         }
         print_symbol(last);
     } else {
-        for (ubit_size index = cr->bit_size - 1; 0 < index; index--) {
-            printf("%" PRIu64 "\n", ((cr->bit_rep >> index) & 1));
+        for (ubit_size index = cr->bit_size; index-- > 0; ) {
+            printf("%" PRIu64 "", (uint64_t)((cr->bit_rep >> index) & 1ull));
         }
-        printf("%" PRIu64 "\n", (cr->bit_rep & 1));
     }
 }

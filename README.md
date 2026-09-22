@@ -63,19 +63,28 @@ This project uses build-time configuration to generate type definitions for core
 
 ##### Configurable Parameters
 
-| Variable   | Values           | Default | Effect                                                                           |
-| ---------- | ---------------- | ------- | -------------------------------------------------------------------------------- |
-| `ALPHABET` | `dna`, `protein` | `dna`   | Symbol table and bits per symbol. See [Character Encoding](#character-encoding). |
-| `CORE`     | `var`, `fixed`   | `var`   | How RINT and SSEQ segments become cores. See [Core length](#core-length).        |
-| `LABEL`    | `0`, `32`, `64`  | `32`    | Width of `lcp_label` in bits. `0` removes the field from `struct core`.          |
-| `POS`      | `0`, `32`, `64`  | `32`    | Width of `lcp_pos` in bits. `0` removes `start`/`end` from `struct core`.        |
-| `DCT`      | integer          | `1`     | Default DCT iteration count.                                                     |
-| `PREFIX`   | path             | `/usr/local` | Install location.                                                           |
-| `SUFFIX`   | string           | empty   | Appended to the library name, for installing several variants side by side.      |
+| Variable      | Values              | Default | Effect                                                                                                       |
+| ------------- | ------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `ALPHABET`    | `dna`, `protein`.   | `dna`   | Symbol table and bits per symbol. See [Character Encoding](#character-encoding).                             |
+| `SYMBOL_BITS` | `2`, `8`, `var`     | `empty` | This macro defines number of bits to be assigned per chars.                                                  |
+| `SYMBOL_BITS` | `2`, `8`, or custom | derived from `ALPHABET` | Bits per symbol: `2` for `dna`, `8` for `protein`. See [custom encoding](#custom-encodings). |
+| `CORE`        | `var`, `fixed`      | `var`   | How RINT and SSEQ segments become cores. See [Core length](#core-length).                                    |
+| `LABEL`       | `0`, `32`, `64`     | `32`    | Width of `lcp_label` in bits. `0` removes the field from `struct core`.                                      |
+| `POS`         | `0`, `32`, `64`     | `32`    | Width of `lcp_pos` in bits. `0` removes `start`/`end` from `struct core`.                                    |
+| `DCT`         | integer             | `1`     | Default DCT iteration count.                                                                                 |
+| `PREFIX`      | path                | `/usr/local` | Install location.                                                                                       |
+| `SUFFIX`      | string              | empty   | Appended to the library name, for installing several variants side by side.                                  |
 
-Two values are **derived** from the above and are not settable directly, because setting them inconsistently would corrupt the output:
+**NOTE**: `SYMBOL_BITS` defaults to `2` for `ALPHABET=dna` and `8` for `ALPHABET=protein`. 
+Set it explicitly only when supplying a custom encoding whose symbol count doesn't fit those widths.
 
-- `LCP_SYMBOL_BITS` - 2 for DNA, 8 for protein.
+Compute it carefully: `SYMBOL_BITS` must be large enough for every code in your encoding table. 
+A code that doesn't fit is rejected at init. 
+But the level 1 core packs three symbols *and* a run-length field into one 64-bit word (see [Level 1 core layout](#level-1-core-layout)), so `3 * SYMBOL_BITS` must also stay well under 62. 
+Go too high (double digits) and the run-length field shrinks toward zero or the bit shifts go out of range (undefined behavior), not a caught error.
+
+The following value id **derived** from the above and are not settable directly, because setting it inconsistently would corrupt the output:
+
 - `LCP_CONSTANT_FACTOR` - the allocation divisor, 1.5 for `CORE=var` and 1 for `CORE=fixed`. Fixed-length emission produces up to one core per position, so a larger divisor would under-allocate.
 
 ##### Building with Custom Configuration

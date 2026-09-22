@@ -50,12 +50,15 @@ typedef uint32_t ubit_size;
 #define LCP_LEVEL1_TAG    0x8000000000000000ull
 #define LCP_LEVEL1_MASK   0x7FFFFFFFFFFFFFFFull
 
-#if !LCP_ALPHABET_PROTEIN
-#define LCP_SYMBOL_MASK   (3ull)    // 0b11
-#define LCP_LENGTH_SHIFT  (6ull)
+#if LCP_SYMBOL_BITS == 8
+#  define LCP_SYMBOL_MASK   (255ull)  // 0b11111111
+#  define LCP_LENGTH_SHIFT  (24ull)
+#elif LCP_SYMBOL_BITS == 2
+#  define LCP_SYMBOL_MASK   (3ull)    // 0b11
+#  define LCP_LENGTH_SHIFT  (6ull)
 #else
-#define LCP_SYMBOL_MASK   (255ull)  // 0b11111111
-#define LCP_LENGTH_SHIFT  (24ull)
+#  define LCP_SYMBOL_MASK   ((1ull << LCP_SYMBOL_BITS) - 1)
+#  define LCP_LENGTH_SHIFT  (LCP_SYMBOL_BITS * 3ull)
 #endif
 
 #if LCP_LABEL_BITS == 64

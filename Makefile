@@ -9,37 +9,46 @@ POS ?= 32
 DCT ?= 1
 CORE ?= var
 ALPHABET ?= dna
+SYMBOL_BITS ?= 
 
 ifeq ($(filter 0 32 64,$(LABEL)),)
-$(error LABEL must be 0, 32 or 64, got '$(LABEL)')
+	$(error LABEL must be 0, 32 or 64, got '$(LABEL)')
 endif
 
 ifeq ($(filter 0 32 64,$(POS)),)
-$(error POS must be 0, 32 or 64, got '$(POS)')
+	$(error POS must be 0, 32 or 64, got '$(POS)')
 endif
 
 ifeq ($(filter var fixed,$(CORE)),)
-$(error CORE must be var or fixed, got '$(CORE)')
+	$(error CORE must be var or fixed, got '$(CORE)')
 endif
 
 ifeq ($(filter dna protein,$(ALPHABET)),)
-$(error ALPHABET must be dna or protein, got '$(ALPHABET)')
+	$(error ALPHABET must be dna or protein, got '$(ALPHABET)')
 endif
 
 ifeq ($(ALPHABET),protein)
-ALPHABET_PROTEIN = 1
-SYMBOL_BITS = 8
+	ALPHABET_PROTEIN = 1
 else
-ALPHABET_PROTEIN = 0
-SYMBOL_BITS = 2
+	ALPHABET_PROTEIN = 0
+endif
+
+ifeq ($(origin SYMBOL_BITS),command line)
+	# user-supplied value, do nothing
+else
+	ifeq ($(ALPHABET),protein)
+		SYMBOL_BITS = 8
+	else
+		SYMBOL_BITS = 2
+	endif
 endif
 
 ifeq ($(CORE),fixed)
-FIXED_CORE = 1
-FACTOR = 1
+	FIXED_CORE = 1
+	FACTOR = 1
 else
-FIXED_CORE = 0
-FACTOR = 1.5
+	FIXED_CORE = 0
+	FACTOR = 1.5
 endif
 
 # Optional name suffix, empty by default so a plain build installs exactly what it always has
@@ -52,11 +61,11 @@ ARFLAGS = rcs
 # platform
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
-SOEXT = dylib
-LDPATH_VAR = DYLD_LIBRARY_PATH
+	SOEXT = dylib
+	LDPATH_VAR = DYLD_LIBRARY_PATH
 else
-SOEXT = so
-LDPATH_VAR = LD_LIBRARY_PATH
+	SOEXT = so
+	LDPATH_VAR = LD_LIBRARY_PATH
 endif
 
 # variables
@@ -85,9 +94,9 @@ LIB_DIR = $(ABS_PREFIX)/lib
 
 # flags for linking the shared library, once LIB_DIR is known
 ifeq ($(UNAME_S),Darwin)
-SHAREDFLAGS = -dynamiclib -install_name $(LIB_DIR)/$(DYNAMIC)
+	SHAREDFLAGS = -dynamiclib -install_name $(LIB_DIR)/$(DYNAMIC)
 else
-SHAREDFLAGS = -shared -Wl,-soname,$(DYNAMIC)
+	SHAREDFLAGS = -shared -Wl,-soname,$(DYNAMIC)
 endif
 
 .PHONY: all clean install uninstall test
@@ -129,7 +138,7 @@ clean:
 	@rm -f $(INCLUDE_DIR)/*
 
 $(CONFIG_HDR): $(CONFIG_IN) Makefile
-	@echo "Generating $@ (ALPHABET=$(ALPHABET) LABEL=$(LABEL) POS=$(POS) DCT=$(DCT) CORE=$(CORE))"
+	@echo "Generating $@ (ALPHABET=$(ALPHABET) BITS=$(SYMBOL_BITS) LABEL=$(LABEL) POS=$(POS) DCT=$(DCT) CORE=$(CORE))"
 	@sed -e 's/@LABEL@/$(LABEL)/' \
 	     -e 's/@POS@/$(POS)/' \
 	     -e 's/@DCT@/$(DCT)/' \
