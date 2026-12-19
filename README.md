@@ -69,8 +69,8 @@ This project uses build-time configuration to generate type definitions for core
 | `SYMBOL_BITS` | `2`, `8`, `var`     | `empty` | This macro defines number of bits to be assigned per chars.                                                  |
 | `SYMBOL_BITS` | `2`, `8`, or custom | derived from `ALPHABET` | Bits per symbol: `2` for `dna`, `8` for `protein`. See [custom encoding](#custom-encodings). |
 | `CORE`        | `var`, `fixed`      | `var`   | How RINT and SSEQ segments become cores. See [Core length](#core-length).                                    |
-| `LABEL`       | `0`, `32`, `64`     | `32`    | Width of `lcp_label` in bits. `0` removes the field from `struct core`.                                      |
-| `POS`         | `0`, `32`, `64`     | `32`    | Width of `lcp_pos` in bits. `0` removes `start`/`end` from `struct core`.                                    |
+| `LABEL`       | `0`, `32`, `64`     | `32`    | Width of `lcp_label` in bits. `0` removes the `labels` array from `struct lps`.                                      |
+| `POS`         | `0`, `32`, `64`     | `32`    | Width of `lcp_pos` in bits. `0` removes `starts`/`ends` from `struct lps`.                                    |
 | `DCT`         | integer             | `1`     | Default DCT iteration count.                                                                                 |
 | `PREFIX`      | path                | `/usr/local` | Install location.                                                                                       |
 | `SUFFIX`      | string              | empty   | Appended to the library name, for installing several variants side by side.                                  |
@@ -108,7 +108,7 @@ make test    ALPHABET=protein PREFIX=$(HOME)/.local
 
 ##### Installing several variants
 
-Every configuration installs the same `liblcptools` name and the same `config.h`, so installing a second configuration over the first leaves one library paired with the other's header - a silently misread `struct core` rather than a link error. 
+Every configuration installs the same `liblcptools` name and the same `config.h`, so installing a second configuration over the first leaves one library paired with the other's header - a silently misread `struct lps` rather than a link error. 
 Use `SUFFIX` to keep them apart:
 
 ```sh

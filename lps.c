@@ -8,6 +8,75 @@
 #include "emit_var.h"
 #endif
 
+/*
+ * X-macro over the core field arrays of `struct lps` that exist in this build.
+ */
+#if LCP_POS_BITS != 0
+#define LPS_POS_FIELDS(X) X(starts) X(ends)
+#else
+#define LPS_POS_FIELDS(X)
+#endif
+
+#if LCP_LABEL_BITS != 0
+#define LPS_LABEL_FIELDS(X) X(labels)
+#else
+#define LPS_LABEL_FIELDS(X)
+#endif
+
+#define LPS_FIELDS(X) LPS_POS_FIELDS(X) X(bit_reps) LPS_LABEL_FIELDS(X) X(bit_sizes)
+
+/* bytes one core takes across all field arrays */
+#define LPS_FIELD_BYTES(f) + sizeof(*((struct lps *)0)->f)
+#define LPS_CORE_BYTES (0 LPS_FIELDS(LPS_FIELD_BYTES))
+
+/**
+ * @brief Allocates every field array for `capacity` cores. On failure the
+ * arrays that were allocated are freed again.
+ *
+ * @return 0 on success, -1 on allocation failure.
+ */
+static int lps_alloc(struct lps *lps_ptr, size_t capacity)
+{
+    int ok = 1;
+#define LPS_ALLOC_FIELD(f) \
+    lps_ptr->f = malloc(capacity * sizeof(*lps_ptr->f)); \
+    ok = ok && (lps_ptr->f != NULL || capacity == 0);
+    LPS_FIELDS(LPS_ALLOC_FIELD)
+#undef LPS_ALLOC_FIELD
+    if (!ok) {
+#define LPS_FREE_FIELD(f) free(lps_ptr->f); lps_ptr->f = NULL;
+        LPS_FIELDS(LPS_FREE_FIELD)
+#undef LPS_FREE_FIELD
+        return -1;
+    }
+    return 0;
+}
+
+/**
+ * @brief Shrinks or grows every field array to `capacity` cores.
+ */
+static void lps_resize(struct lps *lps_ptr, size_t capacity)
+{
+#define LPS_RESIZE_FIELD(f) lps_ptr->f = realloc(lps_ptr->f, capacity * sizeof(*lps_ptr->f));
+    LPS_FIELDS(LPS_RESIZE_FIELD)
+#undef LPS_RESIZE_FIELD
+}
+
+#if LCP_POS_BITS != 0
+
+/**
+ * @brief Copies `count` cores of `src`, starting at `src_index`, into `dst` at
+ * `dst_index`.
+ */
+static void lps_copy(struct lps *dst, int dst_index, const struct lps *src, int src_index, int count)
+{
+#define LPS_COPY_FIELD(f) memcpy(dst->f + dst_index, src->f + src_index, count * sizeof(*dst->f));
+    LPS_FIELDS(LPS_COPY_FIELD)
+#undef LPS_COPY_FIELD
+}
+
+#endif
+
 
 /**
  * @brief Parses a sequence to extract Locally Consisted Parsing (LCP) cores and stores them in a 
@@ -20,11 +89,11 @@
  *
  * @param begin Iterator pointing to the beginning of the sequence to parse.
  * @param end Iterator pointing to the end of the sequence to parse.
- * @param cores Pointer to a array where the identified LCP cores will be stored.
+ * @param cores The lps where the identified LCP cores will be stored.
  * @param offset The distance measure where the indecies of the core will be shifted by.
  * @return Size of the cores identified in the given string.
  */
-int parse1(const char *begin, const char *end, struct core *cores, uint64_t offset) {
+int parse1(const char *begin, const char *end, struct lps *cores, uint64_t offset) {
 
     const char *it1 = begin;
     const char *it2 = end;
@@ -78,7 +147,7 @@ int parse1(const char *begin, const char *end, struct core *cores, uint64_t offs
 
             // create LMIN core
             it2 = it1 + 3;
-            init_core1(&(cores[core_index]), it1, 3, it1-begin+offset, it2-begin+offset);
+            init_core1(cores, core_index, it1, 3, it1-begin+offset, it2-begin+offset);
             core_index++;
 
             continue;
@@ -102,7 +171,7 @@ int parse1(const char *begin, const char *end, struct core *cores, uint64_t offs
 
             // create LMAX core
             it2 = it1 + 3;
-            init_core1(&(cores[core_index]), it1, 3, it1-begin+offset, it2-begin+offset);
+            init_core1(cores, core_index, it1, 3, it1-begin+offset, it2-begin+offset);
             core_index++;
 
             continue;
@@ -132,11 +201,11 @@ int parse1(const char *begin, const char *end, struct core *cores, uint64_t offs
  *
  * @param begin Iterator pointing to the beginning of the sequence to parse.
  * @param end Iterator pointing to the end of the sequence to parse.
- * @param cores Pointer to a array where the identified LCP cores will be stored.
+ * @param cores The lps where the identified LCP cores will be stored.
  * @param offset The distance measure where the indecies of the core will be shifted by.
  * @return Size of the cores identified in the given string.
  */
-int parse2(const char *begin, const char *end, struct core *cores, uint64_t offset) {
+int parse2(const char *begin, const char *end, struct lps *cores, uint64_t offset) {
 
     const char *it1 = end - 1;
     const char *it2 = begin - 1;
@@ -184,7 +253,7 @@ int parse2(const char *begin, const char *end, struct core *cores, uint64_t offs
 
             // create LMIN core
             it2 = it1 - 3;
-            init_core2(&(cores[core_index]), it1, 3, end-it1-1+offset, end-it2-1+offset);
+            init_core2(cores, core_index, it1, 3, end-it1-1+offset, end-it2-1+offset);
             core_index++;
 
             continue;
@@ -208,7 +277,7 @@ int parse2(const char *begin, const char *end, struct core *cores, uint64_t offs
 
             // create LMAX core
             it2 = it1 - 3;
-            init_core2(&(cores[core_index]), it1, 3, end-it1-1+offset, end-it2-1+offset);
+            init_core2(cores, core_index, it1, 3, end-it1-1+offset, end-it2-1+offset);
             core_index++;
 
             continue;
@@ -224,65 +293,66 @@ int parse2(const char *begin, const char *end, struct core *cores, uint64_t offs
  * @brief Parses a array of cores to extract Locally Consisted Parsing (LCP) cores and stores them in a 
  * array of cores.
  *
- * This function iterates over a array of `core` structures defined by iterators `begin` and `end` and 
+ * This function iterates over the cores of `src` in the index range [`begin`, `end`) and 
  * identifies key segments, called "cores," that represent the (LCP) regions. By analyzing
- * `core` structure relationships in the array (such as equality or relative order), it builds and stores
+ * core relationships (such as equality or relative order), it builds and stores
  * these cores for further processing in the LCP framework.
  *
- * @param begin Iterator pointing to the beginning of the `core` array to parse.
- * @param end Iterator pointing to the end of the `core` array to parse.
- * @param cores Pointer to a array where the identified LCP cores will be stored.
+ * @param src The lps whose cores are parsed.
+ * @param begin Index of the first core of `src` to parse.
+ * @param end Index one past the last core of `src` to parse.
+ * @param cores The lps where the identified LCP cores will be stored (may be `src`).
  * @return Size of the cores identified in the given string.
  */
-int parse3(struct core *begin, struct core *end, struct core *cores) {
+int parse3(const struct lps *src, int begin, int end, struct lps *cores) {
 
-    struct core *it1 = begin;
-    struct core *it2 = end;
+    int it1 = begin;
+    int it2 = end;
     int core_index = 0;
 
     // find lcp cores
     for (; it1 + 2 < end; it1++) {
 
         // skip invalid character
-        if (core_eq(it1, it1+1)) {
+        if (core_eq(src, it1, src, it1+1)) {
             continue;
         }
 
         // check for RINT core
-        if (core_eq(it1+1, it1+2)) {
+        if (core_eq(src, it1+1, src, it1+2)) {
 
             // count middle characters
             uint32_t middle_count = 1;
-            struct core *temp = it1 + 2;
-            while (temp < end && core_eq(temp-1, temp)) {
+            int temp = it1 + 2;
+            while (temp < end && core_eq(src, temp-1, src, temp)) {
                 temp++;
                 middle_count++;
             }
             if (temp != end) {
                 // check if there is any SSEQ cores left behind
                 if (it2 < it1) {
-                    core_index = emit_core3(cores, core_index, it2-1, it1-it2+2);
+                    core_index = emit_core3(cores, core_index, src, it2-1, it1-it2+2);
                 }
 
                 // create RINT core
                 it2 = it1 + 2 + middle_count;
-                core_index = emit_core3(cores, core_index, it1, it2-it1);
+                core_index = emit_core3(cores, core_index, src, it1, it2-it1);
 
                 continue;
             }
         }
 
         // check for LMIN
-        if (core_gt(it1, it1+1) && core_lt(it1+1, it1+2)) {
+        if (core_gt(src, it1, src, it1+1) && core_lt(src, it1+1, src, it1+2)) {
             
             // check if there is any SSEQ cores left behind
             if (it2 < it1) {
-                core_index = emit_core3(cores, core_index, it2-1, it1-it2+2);
+                core_index = emit_core3(cores, core_index, src, it2-1, it1-it2+2);
             }
 
             // create LMIN core
             it2 = it1 + 3;
-            init_core3(&(cores[core_index]), it1, it2-it1);
+            init_core3(cores, core_index, src, it1, it2-it1);
             core_index++;
 
             continue;
@@ -294,19 +364,19 @@ int parse3(struct core *begin, struct core *end, struct core *cores) {
 
         // check for LMAX
         if (it1+3 < end &&
-            core_lt(it1, it1+1) &&
-            core_gt(it1+1, it1+2) &&
-            core_leq(it1-1, it1) &&
-            core_geq(it1+2, it1+3)) {
+            core_lt(src, it1, src, it1+1) &&
+            core_gt(src, it1+1, src, it1+2) &&
+            core_leq(src, it1-1, src, it1) &&
+            core_geq(src, it1+2, src, it1+3)) {
 
             // check if there is any SSEQ cores left behind
             if (it2 < it1) {
-                core_index = emit_core3(cores, core_index, it2-1, it1-it2+2);
+                core_index = emit_core3(cores, core_index, src, it2-1, it1-it2+2);
             }
 
             // create LMAX core
             it2 = it1 + 3;
-            init_core3(&(cores[core_index]), it1, it2-it1);
+            init_core3(cores, core_index, src, it1, it2-it1);
             core_index++;
 
             continue;
@@ -318,15 +388,15 @@ int parse3(struct core *begin, struct core *end, struct core *cores) {
 void init_lps(struct lps *lps_ptr, const char *str, int len) {   
     lps_ptr->level = 1;
     lps_ptr->size = 0;
-    lps_ptr->cores = (struct core *)malloc((len/LCP_CONSTANT_FACTOR)*sizeof(struct core));
-    lps_ptr->size = parse1(str, str+len, lps_ptr->cores, 0);
+    lps_alloc(lps_ptr, (size_t)(len/LCP_CONSTANT_FACTOR));
+    lps_ptr->size = parse1(str, str+len, lps_ptr, 0);
 }
 
 void init_lps_offset(struct lps *lps_ptr, const char *str, int len, uint64_t offset) {   
     lps_ptr->level = 1;
     lps_ptr->size = 0;
-    lps_ptr->cores = (struct core *)malloc((len/LCP_CONSTANT_FACTOR)*sizeof(struct core));
-    lps_ptr->size = parse1(str, str+len, lps_ptr->cores, offset);
+    lps_alloc(lps_ptr, (size_t)(len/LCP_CONSTANT_FACTOR));
+    lps_ptr->size = parse1(str, str+len, lps_ptr, offset);
 }
 
 #if !LCP_ALPHABET_PROTEIN
@@ -334,8 +404,8 @@ void init_lps_offset(struct lps *lps_ptr, const char *str, int len, uint64_t off
 void init_lps2(struct lps *lps_ptr, const char *str, int len) {   
     lps_ptr->level = 1;
     lps_ptr->size = 0;
-    lps_ptr->cores = (struct core *)malloc((len/LCP_CONSTANT_FACTOR)*sizeof(struct core));
-    lps_ptr->size = parse2(str, str+len, lps_ptr->cores, 0);
+    lps_alloc(lps_ptr, (size_t)(len/LCP_CONSTANT_FACTOR));
+    lps_ptr->size = parse2(str, str+len, lps_ptr, 0);
 }
 
 #endif /* !LCP_ALPHABET_PROTEIN */
@@ -353,15 +423,20 @@ void init_lps3(struct lps *lps_ptr, FILE *in) {
         exit(EXIT_FAILURE);
     }
 
-    lps_ptr->cores = NULL;
+#define LPS_NULL_FIELD(f) lps_ptr->f = NULL;
+    LPS_FIELDS(LPS_NULL_FIELD)
+#undef LPS_NULL_FIELD
 
     if (lps_ptr->size) {
-        // allocate memory for the cores array
-        lps_ptr->cores = (struct core *)malloc(lps_ptr->size * sizeof(struct core));
-        if (fread(lps_ptr->cores, lps_ptr->size * sizeof(struct core), 1, in) != 1) {
-            fprintf(stderr, "Error reading cores from file\n");
-            exit(EXIT_FAILURE);
+        // allocate memory for the core field arrays, then read them one by one
+        lps_alloc(lps_ptr, lps_ptr->size);
+#define LPS_READ_FIELD(f) \
+        if (fread(lps_ptr->f, lps_ptr->size * sizeof(*lps_ptr->f), 1, in) != 1) { \
+            fprintf(stderr, "Error reading cores from file\n"); \
+            exit(EXIT_FAILURE); \
         }
+        LPS_FIELDS(LPS_READ_FIELD)
+#undef LPS_READ_FIELD
     }
 }
 
@@ -375,7 +450,7 @@ void init_lps4(struct lps *lps_ptr, const char *str, int len, int lcp_level, int
     lps_ptr->level = 1;
     lps_ptr->size = 0; 
     int estimated_size = (int)(len / pow((double)LCP_CONSTANT_FACTOR, lcp_level));
-    lps_ptr->cores = (struct core *)malloc(estimated_size*sizeof(struct core));
+    lps_alloc(lps_ptr, estimated_size);
 
     int str_index = 0, core_index = 0;
 
@@ -386,15 +461,15 @@ void init_lps4(struct lps *lps_ptr, const char *str, int len, int lcp_level, int
         lps_deepen(&temp_lps, lcp_level);
 
         if (temp_lps.size) {
-            memcpy(lps_ptr->cores, temp_lps.cores, (temp_lps.size)*sizeof(struct core));
+            lps_copy(lps_ptr, 0, &temp_lps, 0, temp_lps.size);
             core_index = (temp_lps.size);
             lps_ptr->size = (temp_lps.size);
             if (temp_lps.size>1)
-                str_index = lps_ptr->cores[core_index-2].start;
+                str_index = LPS_START(lps_ptr, core_index-2);
             else 
-                str_index = lps_ptr->cores[core_index-1].start;
+                str_index = LPS_START(lps_ptr, core_index-1);
         }
-        free(temp_lps.cores);
+        free_lps(&temp_lps);
     }
 
     while (str_index < len) {
@@ -406,17 +481,17 @@ void init_lps4(struct lps *lps_ptr, const char *str, int len, int lcp_level, int
         if (1<temp_lps.size) {
             int overlap = 2;
             while (0<overlap) {
-                if (lps_ptr->cores[core_index-overlap].start == temp_lps.cores[0].start)
+                if (LPS_START(lps_ptr, core_index-overlap) == LPS_START(&temp_lps, 0))
                     break;
                 overlap--;
             }
-            memcpy(lps_ptr->cores+core_index, temp_lps.cores+overlap, (temp_lps.size-overlap)*sizeof(struct core));
+            lps_copy(lps_ptr, core_index, &temp_lps, overlap, temp_lps.size-overlap);
             core_index += (temp_lps.size-overlap);
             lps_ptr->size += (temp_lps.size-overlap);
 
-            if ((uint64_t)str_index < lps_ptr->cores[core_index-2].start) {
-                str_index = lps_ptr->cores[core_index-2].start;
-                free(temp_lps.cores);
+            if ((uint64_t)str_index < LPS_START(lps_ptr, core_index-2)) {
+                str_index = LPS_START(lps_ptr, core_index-2);
+                free_lps(&temp_lps);
                 continue;
             } 
         }
@@ -432,17 +507,19 @@ void init_lps4(struct lps *lps_ptr, const char *str, int len, int lcp_level, int
             str_index += str_len;
         }
         
-        free(temp_lps.cores);
+        free_lps(&temp_lps);
     }
 
     if (lps_ptr->size)
-        lps_ptr->cores = (struct core*)realloc(lps_ptr->cores, lps_ptr->size * sizeof(struct core));
+        lps_resize(lps_ptr, lps_ptr->size);
 }
 
 #endif
 
 void free_lps(struct lps *lps_ptr) {
-    free(lps_ptr->cores);
+#define LPS_FREE_FIELD(f) free(lps_ptr->f); lps_ptr->f = NULL;
+    LPS_FIELDS(LPS_FREE_FIELD)
+#undef LPS_FREE_FIELD
     lps_ptr->size = 0;
 }
 
@@ -453,14 +530,16 @@ void write_lps(struct lps *lps_ptr, FILE *out) {
     // write the size (number of cores)
     fwrite(&(lps_ptr->size), sizeof(int), 1, out);
 
-    // write each core object iteratively
+    // write each core field array
     if (lps_ptr->size) {
-        fwrite(lps_ptr->cores, lps_ptr->size*sizeof(struct core), 1, out);
+#define LPS_WRITE_FIELD(f) fwrite(lps_ptr->f, lps_ptr->size * sizeof(*lps_ptr->f), 1, out);
+        LPS_FIELDS(LPS_WRITE_FIELD)
+#undef LPS_WRITE_FIELD
     }
 }
 
 int64_t lps_memsize(const struct lps *lps_ptr) {
-    return sizeof(struct lps) + lps_ptr->size * sizeof(struct core);
+    return sizeof(struct lps) + lps_ptr->size * LPS_CORE_BYTES;
 }
 
 /**
@@ -485,18 +564,14 @@ int lcp_dct(struct lps *lps_ptr) {
 
     if (lps_ptr->level == 1) {
         for (uint64_t dct_index = 0; dct_index < LCP_DCT_ITERATION_COUNT; dct_index++) {
-            struct core *it_left = lps_ptr->cores + lps_ptr->size - 2, *it_right = lps_ptr->cores + lps_ptr->size - 1;
-
-            for (; lps_ptr->cores + dct_index <= it_left; it_left--, it_right--) {
-                core_compress_level1(it_left, it_right);
+            for (int right = lps_ptr->size - 1; (int)dct_index < right; right--) {
+                core_compress_level1(lps_ptr, right - 1, lps_ptr, right);
             }
         }
     } else {
         for (uint64_t dct_index = 0; dct_index < LCP_DCT_ITERATION_COUNT; dct_index++) {
-            struct core *it_left = lps_ptr->cores + lps_ptr->size - 2, *it_right = lps_ptr->cores + lps_ptr->size - 1;
-
-            for (; lps_ptr->cores + dct_index <= it_left; it_left--, it_right--) {
-                core_compress_upper(it_left, it_right);
+            for (int right = lps_ptr->size - 1; (int)dct_index < right; right--) {
+                core_compress_upper(lps_ptr, right - 1, lps_ptr, right);
             }
         }
     }
@@ -515,25 +590,26 @@ int lps_deepen1(struct lps *lps_ptr) {
 
     // find new cores
 #if !LCP_FIXED_CORE
-    int new_size = parse3(lps_ptr->cores + LCP_DCT_ITERATION_COUNT, lps_ptr->cores + lps_ptr->size, lps_ptr->cores);
+    int new_size = parse3(lps_ptr, LCP_DCT_ITERATION_COUNT, lps_ptr->size, lps_ptr);
 #else
-    struct core *new_cores = (struct core *)malloc((lps_ptr->size - LCP_DCT_ITERATION_COUNT) * sizeof(struct core));
-    if (new_cores == NULL) {
+    struct lps new_cores;
+    if (lps_alloc(&new_cores, lps_ptr->size - LCP_DCT_ITERATION_COUNT) != 0) {
         return 0;
     }
 
-    int new_size = parse3(lps_ptr->cores + LCP_DCT_ITERATION_COUNT, lps_ptr->cores + lps_ptr->size, new_cores);
+    int new_size = parse3(lps_ptr, LCP_DCT_ITERATION_COUNT, lps_ptr->size, &new_cores);
 
-    // replace the previous level; struct core owns no heap memory
-    free(lps_ptr->cores);
-    lps_ptr->cores = new_cores;
+    // replace the previous level's arrays with the new ones
+    new_cores.level = lps_ptr->level;
+    free_lps(lps_ptr);
+    *lps_ptr = new_cores;
 #endif
     lps_ptr->size = new_size;
 
     lps_ptr->level++;
 
     if (lps_ptr->size)
-        lps_ptr->cores = (struct core*)realloc(lps_ptr->cores, lps_ptr->size * sizeof(struct core));
+        lps_resize(lps_ptr, lps_ptr->size);
 
     return 1;
 }
@@ -550,8 +626,13 @@ int lps_deepen(struct lps *lps_ptr, int lcp_level) {
 }
 
 typedef struct {
-    struct core *cores;     // destination cores (real array)
-    struct core dummy_left; // uncompressed core at begin-1
+    struct lps *cores;      // destination cores (real arrays)
+    struct lps dummy_left;  // single-core view of the uncompressed core at begin-1
+    uint64_t dummy_bit_rep; // storage behind dummy_left
+    ubit_size dummy_bit_size;
+#if LCP_POS_BITS != 0
+    lcp_pos dummy_start;
+#endif
     int offset_begin;       // inclusive i
     int offset_end;         // exclusive i
     int flags;              // 1 bit (process head) 1 bit (level 1 or not)
@@ -590,17 +671,17 @@ static void *dct_worker(void *argp) {
 
     if (dct_params->flags % 2) {
         for (int i = dct_params->offset_end - 1; dct_params->offset_begin < i; i--) {
-            core_compress_level1(dct_params->cores + (i - 1), dct_params->cores + i);
+            core_compress_level1(dct_params->cores, i - 1, dct_params->cores, i);
         }
         if (dct_params->flags > 1) {
-            core_compress_level1(&(dct_params->dummy_left), dct_params->cores + dct_params->offset_begin);
+            core_compress_level1(&(dct_params->dummy_left), 0, dct_params->cores, dct_params->offset_begin);
         }
     } else {
         for (int i = dct_params->offset_end - 1; dct_params->offset_begin < i; i--) {
-            core_compress_upper(dct_params->cores + (i - 1), dct_params->cores + i);
+            core_compress_upper(dct_params->cores, i - 1, dct_params->cores, i);
         }
         if (dct_params->flags > 1) {
-            core_compress_upper(&(dct_params->dummy_left), dct_params->cores + dct_params->offset_begin);
+            core_compress_upper(&(dct_params->dummy_left), 0, dct_params->cores, dct_params->offset_begin);
         }
     }
 
@@ -654,14 +735,22 @@ static int run_parallel_sweep(struct lps *lps_ptr, int dct_index, int thread_num
         int begin = dct_index + t * chunk;
         int end = ((begin + chunk) <= lps_ptr->size ? (begin + chunk) : lps_ptr->size);
 
-        args[t].cores = lps_ptr->cores;
+        args[t].cores = lps_ptr;
         args[t].offset_begin = begin;
         args[t].offset_end = end;
 
         if ((int)lps_ptr->size <= begin || end <= begin) {
             args[t].flags = -1;
         } else if (begin != dct_index) {
-            args[t].dummy_left = lps_ptr->cores[begin-1];
+            // snapshot the left boundary core; another thread compresses it concurrently
+            args[t].dummy_bit_rep = LPS_BIT_REP(lps_ptr, begin-1);
+            args[t].dummy_bit_size = LPS_BIT_SIZE(lps_ptr, begin-1);
+            args[t].dummy_left.bit_reps = &(args[t].dummy_bit_rep);
+            args[t].dummy_left.bit_sizes = &(args[t].dummy_bit_size);
+#if LCP_POS_BITS != 0
+            args[t].dummy_start = LPS_START(lps_ptr, begin-1);
+            args[t].dummy_left.starts = &(args[t].dummy_start);
+#endif
             args[t].flags = 2 + (lps_ptr->level == 1 ? 1 : 0);
         } else {
             args[t].flags = (lps_ptr->level == 1 ? 1 : 0);
@@ -748,25 +837,26 @@ int lps_deepen1_parallel(struct lps *lps_ptr, int thread_number) {
 
     // find new cores
 #if !LCP_FIXED_CORE
-    int new_size = parse3(lps_ptr->cores + LCP_DCT_ITERATION_COUNT, lps_ptr->cores + lps_ptr->size, lps_ptr->cores);
+    int new_size = parse3(lps_ptr, LCP_DCT_ITERATION_COUNT, lps_ptr->size, lps_ptr);
 #else
-    struct core *new_cores = (struct core *)malloc((lps_ptr->size - LCP_DCT_ITERATION_COUNT) * sizeof(struct core));
-    if (new_cores == NULL) {
+    struct lps new_cores;
+    if (lps_alloc(&new_cores, lps_ptr->size - LCP_DCT_ITERATION_COUNT) != 0) {
         return 0;
     }
 
-    int new_size = parse3(lps_ptr->cores + LCP_DCT_ITERATION_COUNT, lps_ptr->cores + lps_ptr->size, new_cores);
+    int new_size = parse3(lps_ptr, LCP_DCT_ITERATION_COUNT, lps_ptr->size, &new_cores);
 
-    // replace the previous level; struct core owns no heap memory
-    free(lps_ptr->cores);
-    lps_ptr->cores = new_cores;
+    // replace the previous level's arrays with the new ones
+    new_cores.level = lps_ptr->level;
+    free_lps(lps_ptr);
+    *lps_ptr = new_cores;
 #endif
     lps_ptr->size = new_size;
 
     lps_ptr->level++;
 
     if (lps_ptr->size)
-        lps_ptr->cores = (struct core*)realloc(lps_ptr->cores, lps_ptr->size * sizeof(struct core));
+        lps_resize(lps_ptr, lps_ptr->size);
 
     return 1;
 }
@@ -802,7 +892,7 @@ int lps_deepen_parallel(struct lps *lps_ptr, int lcp_level, int thread_number) {
 void print_lps(const struct lps *lps_ptr) {
     printf("Level: %d \n", lps_ptr->level);
     for(int i=0; i<lps_ptr->size; i++) {
-        print_core(&(lps_ptr->cores[i]));
+        print_core(lps_ptr, i);
         printf(" ");
     }
 }
@@ -813,7 +903,7 @@ int lps_eq(const struct lps *lhs, const struct lps *rhs) {
     }
 
     for(int i=0; i<lhs->size; i++) {
-        if (core_neq(&(lhs->cores[i]), &(rhs->cores[i])) != 0) {
+        if (core_neq(lhs, i, rhs, i) != 0) {
             return 0;
         }
     }
@@ -827,7 +917,7 @@ int lps_neq(const struct lps *lhs, const struct lps *rhs) {
     }
 
     for(int i=0; i<lhs->size; i++) {
-        if (core_neq(&(lhs->cores[i]), &(rhs->cores[i])) != 0) {
+        if (core_neq(lhs, i, rhs, i) != 0) {
             return 1;
         }
     }

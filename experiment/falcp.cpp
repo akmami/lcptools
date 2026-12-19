@@ -54,15 +54,15 @@ void analyze(struct lps *str,
 
 		bool isOverlapped = false;
 
-		if (str->cores[0].end < DISTANCE_LENGTH + str->cores[0].start) {
-			lengths[level][str->cores[0].end - str->cores[0].start] += 1;
+		if (LPS_END(str, 0) < DISTANCE_LENGTH + LPS_START(str, 0)) {
+			lengths[level][LPS_END(str, 0) - LPS_START(str, 0)] += 1;
 		} else {
-			lengthsXL[level].push_back(str->cores[0].end - str->cores[0].start);
+			lengthsXL[level].push_back(LPS_END(str, 0) - LPS_START(str, 0));
 		}
 
-		for (struct core *it = str->cores + 1; it < str->cores + str->size; it++) {
+		for (int it = 1; it < str->size; it++) {
 
-			if ((it)->start <= (it - 1)->end) {
+			if (LPS_START(str, it) <= LPS_END(str, it - 1)) {
 				contiguous_counts[level] += 1;
 
 				if (!isOverlapped) {
@@ -70,16 +70,16 @@ void analyze(struct lps *str,
 				}
 			}
 
-			if ((it)->start < DISTANCE_LENGTH + (it - 1)->start) {
-				distances[level][(it)->start - (it - 1)->start]++;
+			if (LPS_START(str, it) < DISTANCE_LENGTH + LPS_START(str, it - 1)) {
+				distances[level][LPS_START(str, it) - LPS_START(str, it - 1)]++;
 			} else {
-				distancesXL[level].push_back((it)->start - (it - 1)->start);
+				distancesXL[level].push_back(LPS_START(str, it) - LPS_START(str, it - 1));
 			}
 
-			if ((it)->end < DISTANCE_LENGTH + (it)->start) {
-				lengths[level][(it)->end - (it)->start] += 1;
+			if (LPS_END(str, it) < DISTANCE_LENGTH + LPS_START(str, it)) {
+				lengths[level][LPS_END(str, it) - LPS_START(str, it)] += 1;
 			} else {
-				lengthsXL[level].push_back((it)->end - (it)->start);
+				lengthsXL[level].push_back(LPS_END(str, it) - LPS_START(str, it));
 			}
 		}
 
@@ -137,7 +137,7 @@ void process(std::string &sequence,
 	analyze(&str, 0, contiguous_counts, distances, distancesXL, lengths, lengthsXL);
 
     for (int index = 0; index < str.size; index++) {
-        distinct_cores[0].insert(str.cores[index].label);
+        distinct_cores[0].insert(LPS_LABEL(&str, index));
     }
 
 	for (int i = 1; i < LCP_LEVEL; i++) {
@@ -153,7 +153,7 @@ void process(std::string &sequence,
 		analyze(&str, i, contiguous_counts, distances, distancesXL, lengths, lengthsXL);
 
         for (int index = 0; index < str.size; index++) {
-            distinct_cores[i].insert(str.cores[index].label);
+            distinct_cores[i].insert(LPS_LABEL(&str, index));
         }
 	}
 

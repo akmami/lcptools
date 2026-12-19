@@ -1,4 +1,4 @@
-#include "core.h"
+#include "lps.h"
 
 #define minimum(a, b) ((a) < (b) ? (a) : (b))
 
@@ -56,89 +56,88 @@ static inline lcp_label hash_label(lcp_label w0, lcp_label w1, lcp_label w2, lcp
 
 #endif
 
-void init_core1(struct core *cr, const char *begin, lcp_pos distance, lcp_pos start_index, lcp_pos end_index) {
-#if LCP_POS_BITS != 0    
-    cr->start = start_index;
-    cr->end = end_index;
-#else
-    (void)start_index;
-    (void)end_index;
-#endif
-    cr->bit_rep = LCP_LEVEL1_TAG
+void init_core1(struct lps *cores, int index, const char *begin, lcp_pos distance, lcp_pos start_index, lcp_pos end_index) {
+    uint64_t bit_rep = LCP_LEVEL1_TAG
         | ((uint64_t)(distance - 2) << LCP_LENGTH_SHIFT)
         | ((uint64_t)alphabet[(int)(*begin)] << (2u * LCP_SYMBOL_BITS))
         | ((uint64_t)alphabet[(int)(*(begin+distance-2))] << LCP_SYMBOL_BITS)
         | ((uint64_t)alphabet[(int)(*(begin+distance-1))]);
-#if LCP_LABEL_BITS != 0
-    cr->label = (lcp_label)cr->bit_rep;
-#endif
-    cr->bit_size = LCP_SYMBOL_BITS * distance;
+
+    (void)start_index;
+    (void)end_index;
+    LPS_SET_START(cores, index, start_index);
+    LPS_SET_END(cores, index, end_index);
+    LPS_SET_BIT_REP(cores, index, bit_rep);
+    LPS_SET_LABEL(cores, index, (lcp_label)bit_rep);
+    LPS_SET_BIT_SIZE(cores, index, LCP_SYMBOL_BITS * distance);
 }
 
 #if !LCP_ALPHABET_PROTEIN
 
-void init_core2(struct core *cr, const char *begin, lcp_pos distance, lcp_pos start_index, lcp_pos end_index) {
-#if LCP_POS_BITS != 0
-    cr->start = start_index;
-    cr->end = end_index;
-#else
-    (void)start_index;
-    (void)end_index;
-#endif
-    cr->bit_rep = LCP_LEVEL1_TAG
+void init_core2(struct lps *cores, int index, const char *begin, lcp_pos distance, lcp_pos start_index, lcp_pos end_index) {
+    uint64_t bit_rep = LCP_LEVEL1_TAG
         | ((uint64_t)(distance - 2) << LCP_LENGTH_SHIFT)
         | ((uint64_t)rc_alphabet[(int)(*(begin))] << (2u * LCP_SYMBOL_BITS))
         | ((uint64_t)rc_alphabet[(int)(*(begin-distance+2))] << LCP_SYMBOL_BITS)
         | ((uint64_t)rc_alphabet[(int)(*(begin-distance+1))]);
 
-#if LCP_LABEL_BITS != 0
-    cr->label = (lcp_label)cr->bit_rep;
-#endif
-    cr->bit_size = LCP_SYMBOL_BITS * distance;
+    (void)start_index;
+    (void)end_index;
+    LPS_SET_START(cores, index, start_index);
+    LPS_SET_END(cores, index, end_index);
+    LPS_SET_BIT_REP(cores, index, bit_rep);
+    LPS_SET_LABEL(cores, index, (lcp_label)bit_rep);
+    LPS_SET_BIT_SIZE(cores, index, LCP_SYMBOL_BITS * distance);
 }
 
 #endif /* !LCP_ALPHABET_PROTEIN */
 
-void init_core3(struct core *cr, struct core *begin, lcp_pos distance) {
-#if LCP_POS_BITS != 0 
-    cr->start = begin->start;
-    cr->end = (begin+distance-1)->end;
+/*
+ * `cores` may be `src` itself (in-place parsing), so every field is read from
+ * `src` before anything is written to `cores`.
+ */
+void init_core3(struct lps *cores, int index, const struct lps *src, int begin, lcp_pos distance) {
+    const int last = begin + (int)distance - 1;
+    uint64_t bit_rep = 0;
+    ubit_size bit_size = 0;
+
+    for (int it = begin; it <= last; it++) {
+        bit_size += LPS_BIT_SIZE(src, it);
+    }
+
+    ubit_size shift = 0;
+    for (int it = last; begin <= it && shift + LPS_BIT_SIZE(src, it) <= 64; it--) {
+        bit_rep |= (LPS_BIT_REP(src, it) << shift);
+        shift += LPS_BIT_SIZE(src, it);
+    }
+
+    bit_rep = 0x7FFFFFFFFFFFFFFF & bit_rep;
+    bit_size = minimum(bit_size, 63);
+
+#if LCP_POS_BITS != 0
+    lcp_pos start = LPS_START(src, begin);
+    lcp_pos end = LPS_END(src, last);
 #endif
-    cr->bit_rep = 0;
-    cr->bit_size = 0;
-
-    for (struct core *it=begin; it<begin+distance; it++) {
-        cr->bit_size += it->bit_size;
-    }
-
-    int index = 0;
-    for (struct core *it = begin+distance-1; begin <= it && index + it->bit_size <= 64; it--) {
-        cr->bit_rep |= (it->bit_rep << index);
-        index += it->bit_size;
-    }
-
-    cr->bit_rep = 0x7FFFFFFFFFFFFFFF & cr->bit_rep;
-    cr->bit_size = minimum(cr->bit_size, 63);
 #if LCP_LABEL_BITS != 0
-    cr->label = hash_label(begin->label, (begin + distance - 2)->label, (begin + distance - 1)->label, (lcp_label)(distance - 2));
+    lcp_label label = hash_label(LPS_LABEL(src, begin), LPS_LABEL(src, last - 1), LPS_LABEL(src, last), (lcp_label)(distance - 2));
 #endif
+
+    LPS_SET_START(cores, index, start);
+    LPS_SET_END(cores, index, end);
+    LPS_SET_BIT_REP(cores, index, bit_rep);
+    LPS_SET_LABEL(cores, index, label);
+    LPS_SET_BIT_SIZE(cores, index, bit_size);
 }
 
-void init_core4(struct core *cr, ubit_size bit_size, uint64_t bit_rep, lcp_label label, lcp_pos start, lcp_pos end) {
-    cr->bit_size = bit_size;
-    cr->bit_rep = bit_rep;
-#if LCP_LABEL_BITS != 0
-    cr->label = label;
-#else
+void init_core4(struct lps *cores, int index, ubit_size bit_size, uint64_t bit_rep, lcp_label label, lcp_pos start, lcp_pos end) {
     (void)label;
-#endif
-#if LCP_POS_BITS != 0
-    cr->start = start;
-    cr->end = end;
-#else   
     (void)start;
     (void)end;
-#endif
+    LPS_SET_START(cores, index, start);
+    LPS_SET_END(cores, index, end);
+    LPS_SET_BIT_REP(cores, index, bit_rep);
+    LPS_SET_LABEL(cores, index, label);
+    LPS_SET_BIT_SIZE(cores, index, bit_size);
 }
 
 // prints one symbol, most significant bit first
@@ -148,20 +147,22 @@ static inline void print_symbol(uint64_t sym) {
     }
 }
 
-void print_core(const struct core *cr) {
-    if (cr->bit_rep & LCP_LEVEL1_TAG) { // if printing 1-level cores
-        uint64_t middle_count = mid_count(cr->bit_rep);
-        uint64_t first  = (cr->bit_rep >> (2u * LCP_SYMBOL_BITS)) & LCP_SYMBOL_MASK;
-        uint64_t middle = (cr->bit_rep >> LCP_SYMBOL_BITS) & LCP_SYMBOL_MASK;
-        uint64_t last   = cr->bit_rep & LCP_SYMBOL_MASK;
+void print_core(const struct lps *cores, int index) {
+    uint64_t bit_rep = LPS_BIT_REP(cores, index);
+
+    if (bit_rep & LCP_LEVEL1_TAG) { // if printing 1-level cores
+        uint64_t middle_count = mid_count(bit_rep);
+        uint64_t first  = (bit_rep >> (2u * LCP_SYMBOL_BITS)) & LCP_SYMBOL_MASK;
+        uint64_t middle = (bit_rep >> LCP_SYMBOL_BITS) & LCP_SYMBOL_MASK;
+        uint64_t last   = bit_rep & LCP_SYMBOL_MASK;
         print_symbol(first);
         for (uint64_t i = 0; i < middle_count; i++) {
             print_symbol(middle);
         }
         print_symbol(last);
     } else {
-        for (ubit_size index = cr->bit_size; index-- > 0; ) {
-            printf("%" PRIu64 "", (uint64_t)((cr->bit_rep >> index) & 1ull));
+        for (ubit_size bit = LPS_BIT_SIZE(cores, index); bit-- > 0; ) {
+            printf("%" PRIu64 "", (uint64_t)((bit_rep >> bit) & 1ull));
         }
     }
 }

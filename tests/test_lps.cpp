@@ -63,13 +63,12 @@ struct expected_core {
 static void assert_cores_match(const struct lps *lps_ptr, const expected_core *expected, int count, const char *what) {
 	assert(lps_ptr->size == count && "Core size should match");
 	for (int i = 0; i < count; i++) {
-		const struct core *actual = &(lps_ptr->cores[i]);
-		bool ok = actual->bit_size == expected[i].bit_size && actual->bit_rep == expected[i].bits;
+		bool ok = LPS_BIT_SIZE(lps_ptr, i) == expected[i].bit_size && LPS_BIT_REP(lps_ptr, i) == expected[i].bits;
 #if LCP_LABEL_BITS != 0
-		ok = ok && (uint32_t)actual->label == expected[i].label;
+		ok = ok && (uint32_t)LPS_LABEL(lps_ptr, i) == expected[i].label;
 #endif
 #if LCP_POS_BITS != 0
-		ok = ok && actual->start == expected[i].start && actual->end == expected[i].end;
+		ok = ok && LPS_START(lps_ptr, i) == expected[i].start && LPS_END(lps_ptr, i) == expected[i].end;
 #endif
 		if (!ok) {
 			std::cerr << what << ": core mismatch at index " << i << "\n"
@@ -77,13 +76,13 @@ static void assert_cores_match(const struct lps *lps_ptr, const expected_core *e
 			          << " bits 0x" << std::hex << expected[i].bits << std::dec
 			          << " label " << expected[i].label
 			          << " [" << expected[i].start << ", " << expected[i].end << ")\n"
-			          << "    actual   bit_size " << actual->bit_size
-			          << " bits 0x" << std::hex << actual->bit_rep << std::dec
+			          << "    actual   bit_size " << LPS_BIT_SIZE(lps_ptr, i)
+			          << " bits 0x" << std::hex << LPS_BIT_REP(lps_ptr, i) << std::dec
 #if LCP_LABEL_BITS != 0
-			          << " label " << actual->label
+			          << " label " << LPS_LABEL(lps_ptr, i)
 #endif
 #if LCP_POS_BITS != 0
-			          << " [" << actual->start << ", " << actual->end << ")"
+			          << " [" << LPS_START(lps_ptr, i) << ", " << LPS_END(lps_ptr, i) << ")"
 #endif
 			          << std::endl;
 			assert(false && "Cores should match");
@@ -289,17 +288,16 @@ void test_lps_protein_layout() {
 	assert(lps_obj.size > 0 && "Protein parsing should produce cores");
 
 	for (int i = 0; i < lps_obj.size; i++) {
-		const struct core *cr = &(lps_obj.cores[i]);
-		assert((cr->bit_rep & LCP_LEVEL1_TAG) && "Level 1 core should carry the sentinel bit");
-		assert(cr->bit_size % LCP_SYMBOL_BITS == 0 && "bit_size should be a whole number of residues");
-		unsigned residues = cr->bit_size / LCP_SYMBOL_BITS;
+		assert((LPS_BIT_REP(&lps_obj, i) & LCP_LEVEL1_TAG) && "Level 1 core should carry the sentinel bit");
+		assert(LPS_BIT_SIZE(&lps_obj, i) % LCP_SYMBOL_BITS == 0 && "bit_size should be a whole number of residues");
+		unsigned residues = LPS_BIT_SIZE(&lps_obj, i) / LCP_SYMBOL_BITS;
 		assert(residues >= 3 && "A core spans at least three residues");
-		assert(mid_count(cr->bit_rep) + 2 == residues && "Packed length should agree with bit_size");
-		assert(((cr->bit_rep >> (2u * LCP_SYMBOL_BITS)) & LCP_SYMBOL_MASK) < 25 && "first residue in range");
-		assert(((cr->bit_rep >> LCP_SYMBOL_BITS) & LCP_SYMBOL_MASK) < 25 && "middle residue in range");
-		assert((cr->bit_rep & LCP_SYMBOL_MASK) < 25 && "last residue in range");
+		assert(mid_count(LPS_BIT_REP(&lps_obj, i)) + 2 == residues && "Packed length should agree with bit_size");
+		assert(((LPS_BIT_REP(&lps_obj, i) >> (2u * LCP_SYMBOL_BITS)) & LCP_SYMBOL_MASK) < 25 && "first residue in range");
+		assert(((LPS_BIT_REP(&lps_obj, i) >> LCP_SYMBOL_BITS) & LCP_SYMBOL_MASK) < 25 && "middle residue in range");
+		assert((LPS_BIT_REP(&lps_obj, i) & LCP_SYMBOL_MASK) < 25 && "last residue in range");
 #if LCP_POS_BITS != 0
-		assert(cr->end - cr->start == residues && "Interval should match the residue count");
+		assert(LPS_END(&lps_obj, i) - LPS_START(&lps_obj, i) == residues && "Interval should match the residue count");
 #endif
 	}
 
@@ -445,8 +443,8 @@ void test_lps_consistency() {
 
 	assert(lps_obj.size > 5000 && "Test sequence should yield enough cores at level 5");
 
-	int start = lps_obj.cores[5000].start;
-	int end = lps_obj.cores[5000].end;
+	int start = LPS_START(&lps_obj, 5000);
+	int end = LPS_END(&lps_obj, 5000);
 
 	// the core is identified when its own interval is parsed
 	std::string subsequence1(sequence.begin() + start, sequence.begin() + end);
@@ -454,7 +452,7 @@ void test_lps_consistency() {
 	init_lps_offset(&lps_obj1, subsequence1.c_str(), subsequence1.size(), start);
 	lps_deepen(&lps_obj1, 5);
 	assert(lps_obj1.size > 0 && "Parsing the core's own interval should yield a core");
-	assert(core_eq(&(lps_obj.cores[5000]), &(lps_obj1.cores[0])) && "Core should be identified in the original subsequence");
+	assert(core_eq(&lps_obj, 5000, &lps_obj1, 0) && "Core should be identified in the original subsequence");
 
 	// it is not identified when the interval is trimmed at the front
 	std::string subsequence2(sequence.begin() + start + 1, sequence.begin() + end);
@@ -633,13 +631,12 @@ void test_lps_fixed_cores() {
 	assert(lps_obj.size > 0 && "Fixed-length parsing should produce cores");
 
 	for (int i = 0; i < lps_obj.size; i++) {
-		const struct core *cr = &(lps_obj.cores[i]);
-		assert(cr->bit_size == 6 && "Level 1 fixed core should encode 3 symbols");
-		assert((cr->bit_rep & LCP_LEVEL1_TAG) && "Level 1 core should carry the sentinel bit");
+		assert(LPS_BIT_SIZE(&lps_obj, i) == 6 && "Level 1 fixed core should encode 3 symbols");
+		assert((LPS_BIT_REP(&lps_obj, i) & LCP_LEVEL1_TAG) && "Level 1 core should carry the sentinel bit");
 #if LCP_POS_BITS != 0
-		assert(cr->end - cr->start == 3 && "Fixed core should span 3 positions");
+		assert(LPS_END(&lps_obj, i) - LPS_START(&lps_obj, i) == 3 && "Fixed core should span 3 positions");
 		if (i > 0) {
-			assert(lps_obj.cores[i-1].start <= cr->start && "Cores should be ordered by start");
+			assert(LPS_START(&lps_obj, i-1) <= LPS_START(&lps_obj, i) && "Cores should be ordered by start");
 		}
 #endif
 	}
@@ -674,7 +671,7 @@ void test_lps_parallel() {
 
 	assert(lps_obj1.size == lps_obj2.size && "Parallel deepen should produce the same core count");
 	for (int i = 0; i < lps_obj1.size; i++) {
-		assert(core_eq(&(lps_obj1.cores[i]), &(lps_obj2.cores[i])) && "Parallel deepen should produce the same cores");
+		assert(core_eq(&lps_obj1, i, &lps_obj2, i) && "Parallel deepen should produce the same cores");
 	}
 
 	free_lps(&lps_obj1);
@@ -733,12 +730,11 @@ void test_lps_core_spans() {
 	for (int k = 0; k < count; k++) {
 		assert(objs[k]->size > 0 && "Test sequence should produce cores");
 		for (int i = 0; i < objs[k]->size; i++) {
-			const struct core *cr = &(objs[k]->cores[i]);
-			if (cr->end - cr->start != cr->bit_size / LCP_SYMBOL_BITS) {
+			if (LPS_END(objs[k], i) - LPS_START(objs[k], i) != LPS_BIT_SIZE(objs[k], i) / LCP_SYMBOL_BITS) {
 				std::cerr << names[k] << ": core " << i << " spans ["
-				          << cr->start << ", " << cr->end << ") = "
-				          << (cr->end - cr->start) << " positions but encodes "
-				          << (cr->bit_size / LCP_SYMBOL_BITS) << " symbols" << std::endl;
+				          << LPS_START(objs[k], i) << ", " << LPS_END(objs[k], i) << ") = "
+				          << (LPS_END(objs[k], i) - LPS_START(objs[k], i)) << " positions but encodes "
+				          << (LPS_BIT_SIZE(objs[k], i) / LCP_SYMBOL_BITS) << " symbols" << std::endl;
 				assert(false && "Core interval should match its symbol count");
 			}
 		}
@@ -769,7 +765,7 @@ void test_lps_label_width() {
 		lps_deepen1(&lps_obj);
 		long high_set = 0;
 		for (int i = 0; i < lps_obj.size; i++) {
-			if (lps_obj.cores[i].label >> 32) {
+			if (LPS_LABEL(&lps_obj, i) >> 32) {
 				high_set++;
 			}
 		}
@@ -817,14 +813,13 @@ void test_lps_file_io() {
 	assert(lps_obj.level == lps_obj_from_file.level && "Level should match after reading from file");
 	assert(lps_obj.size == lps_obj_from_file.size && "Core size should match after reading from file");
 	for (int i = 0; i < lps_obj.size; i++) {
-		const struct core *a = &(lps_obj.cores[i]), *b = &(lps_obj_from_file.cores[i]);
-		assert(core_eq(a, b) && "Cores should match after reading from file");
-		assert(a->bit_size == b->bit_size && "bit_size should survive the round trip");
+		assert(core_eq(&lps_obj, i, &lps_obj_from_file, i) && "Cores should match after reading from file");
+		assert(LPS_BIT_SIZE(&lps_obj, i) == LPS_BIT_SIZE(&lps_obj_from_file, i) && "bit_size should survive the round trip");
 #if LCP_LABEL_BITS != 0
-		assert(a->label == b->label && "label should survive the round trip");
+		assert(LPS_LABEL(&lps_obj, i) == LPS_LABEL(&lps_obj_from_file, i) && "label should survive the round trip");
 #endif
 #if LCP_POS_BITS != 0
-		assert(a->start == b->start && a->end == b->end && "positions should survive the round trip");
+		assert(LPS_START(&lps_obj, i) == LPS_START(&lps_obj_from_file, i) && LPS_END(&lps_obj, i) == LPS_END(&lps_obj_from_file, i) && "positions should survive the round trip");
 #endif
 	}
 

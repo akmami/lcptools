@@ -18,20 +18,27 @@ The `lps` structure is composed of two main components:
 struct lps {
     int level;
     int size;
-    struct core *cores;
-};
-
-struct core {
-   lcp_pos start;       // Start index in the string   (omitted when POS=0)
-   lcp_pos end;         // End index in the string     (omitted when POS=0)
-   uint64_t bit_rep;    // Bit representation of the core
-   ubit_size bit_size;  // Number of bits held in bit_rep
-   lcp_label label;     // Unique label for the core   (omitted when LABEL=0)
+    lcp_pos *starts;        // Start index of each core in the string   (omitted when POS=0)
+    lcp_pos *ends;          // End index of each core in the string     (omitted when POS=0)
+    uint64_t *bit_reps;     // Bit representation of each core
+    lcp_label *labels;      // Unique label of each core                (omitted when LABEL=0)
+    ubit_size *bit_sizes;   // Number of bits held in each bit_rep
 };
 ```
 
-`start`/`end` and `label` are present only when `POS` and `LABEL` are non-zero; see the build configuration section of the README. 
-Code that touches them should be guarded with `#if LCP_POS_BITS != 0` / `#if LCP_LABEL_BITS != 0` so it keeps compiling across configurations.
+Cores are stored column-wise: there is no per-core struct, and core `i` is the `i`-th entry of every array.
+Read and write them through the accessor macros in `lps.h`:
+
+```c
+LPS_BIT_REP(l, i)    LPS_SET_BIT_REP(l, i, v)
+LPS_BIT_SIZE(l, i)   LPS_SET_BIT_SIZE(l, i, v)
+LPS_START(l, i)      LPS_SET_START(l, i, v)     // POS != 0
+LPS_END(l, i)        LPS_SET_END(l, i, v)       // POS != 0
+LPS_LABEL(l, i)      LPS_SET_LABEL(l, i, v)     // LABEL != 0
+```
+
+`starts`/`ends` and `labels` are present only when `POS` and `LABEL` are non-zero; see the build configuration section of the README. 
+Their getters are undefined in such builds (the setters expand to nothing), so code that reads them should be guarded with `#if LCP_POS_BITS != 0` / `#if LCP_LABEL_BITS != 0` so it keeps compiling across configurations.
 
 ---
 
